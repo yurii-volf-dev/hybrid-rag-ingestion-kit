@@ -1,0 +1,24 @@
+services:
+  hybrid-rag:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:3335:3335"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3335"
+      RAG_API_KEY: demo-rag-key-change-me
+      CHUNK_MAX_CHARS: "600"
+      CHUNK_OVERLAP_CHARS: "80"
+      RATE_LIMIT_MAX: "60"
+      RATE_LIMIT_WINDOW_MS: "60000"
+      SEED_DEMO_DOCS: "true"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    restart: unless-stopped

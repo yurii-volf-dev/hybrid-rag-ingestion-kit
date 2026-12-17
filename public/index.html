@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hybrid RAG &amp; Content Ingestion Inspector</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1222;--bg2:#111b30;--card:#15213a;--ink:#eef3fb;--mute:#a3b1c7;--line:#23314d;--acc:#3b82f6;--acc2:#7cb4ff;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px clamp(16px,3vw,32px)}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+h1{margin:0;font-size:clamp(22px,3vw,30px);font-weight:800}
+.sub{color:var(--mute);font-size:14px;margin:4px 0 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:22px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat span{display:block;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.stat strong{display:block;font-size:20px;margin-top:4px;font-weight:800}
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:18px}
+h2{margin:0 0 12px;font-size:17px;font-weight:700}
+label{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
+input,select,textarea{width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font:inherit}
+textarea{min-height:110px;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 15px;border-radius:9px;border:1px solid var(--acc);background:var(--acc);color:#fff;font-weight:700;cursor:pointer;font-size:14px}
+.btn.sec{background:var(--bg2);border-color:var(--line);color:var(--ink)}
+.btn:hover{filter:brightness(1.08)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.hit{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:13px;margin-top:12px}
+.hit-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#1e3054;color:var(--acc2)}
+.scores{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--mute);margin-bottom:6px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.snippet{margin:0;color:var(--ink);font-size:14px}
+.status{margin-top:10px;padding:10px 12px;border-radius:9px;font-size:13px;border:1px solid var(--line);background:var(--bg2);color:var(--mute)}
+.status.ok{border-color:rgba(34,197,94,.45);color:#bbf7d0}
+.status.warn{border-color:rgba(245,158,11,.45);color:#fde68a}
+.status.bad{border-color:rgba(239,68,68,.5);color:#fecaca}
+.doc-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.doc-item:first-child{border-top:0;padding-top:0}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--acc2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Hybrid RAG &amp; Content Ingestion Inspector</h1>
+      <p class="sub">Zero-dependency Okapi BM25 + 256-dim vector RRF retrieval, SSRF &amp; secret guard, and SHA-256 tamper-evident snapshots</p>
+    </div>
+    <button id="verifyBtn" class="btn sec" type="button">Verify Snapshot Integrity</button>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><span>Indexed Documents</span><strong id="statDocs">-</strong></div>
+    <div class="stat"><span>Markdown Chunks</span><strong id="statChunks">-</strong></div>
+    <div class="stat"><span>Vector Dimensions</span><strong id="statDims">-</strong></div>
+    <div class="stat"><span>Snapshot Digest</span><strong id="statHash" class="mono">-</strong></div>
+  </div>
+
+  <div id="verifyBanner" class="status" style="display:none;margin-bottom:16px"></div>
+
+  <div class="grid">
+    <div>
+      <section class="panel">
+        <h2>Hybrid RRF Query Workbench</h2>
+        <div class="row">
+          <div style="grid-column:span 2">
+            <label for="queryInput">Search Query</label>
+            <input id="queryInput" type="text" value="sliding window rate limit HTTP 429" placeholder="Ask about rate limits, MCP sandboxing, content hashing...">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="modeSelect">Retrieval Mode</label>
+            <select id="modeSelect">
+              <option value="hybrid" selected>Hybrid (BM25 + Vector RRF)</option>
+              <option value="bm25">Lexical Only (Okapi BM25)</option>
+              <option value="vector">Dense Vector Only (256-dim)</option>
+            </select>
+          </div>
+          <div>
+            <label for="nsSelect">Namespace Filter</label>
+            <select id="nsSelect">
+              <option value="">All namespaces</option>
+            </select>
+          </div>
+          <div>
+            <label for="topKInput">Top K</label>
+            <input id="topKInput" type="number" min="1" max="25" value="5">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="searchBtn" class="btn" type="button">Run Retrieval</button>
+        </div>
+        <div id="queryStatus" class="status" style="display:none"></div>
+        <div id="hitsContainer"></div>
+      </section>
+    </div>
+
+    <div>
+      <section class="panel">
+        <h2>Sanitized Content Ingestion</h2>
+        <div class="row">
+          <div>
+            <label for="ingestDocId">Document ID</label>
+            <input id="ingestDocId" type="text" value="note-security-audit">
+          </div>
+          <div>
+            <label for="ingestTitle">Title</label>
+            <input id="ingestTitle" type="text" value="Webhook Secret Redaction Guide">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="ingestNs">Namespace</label>
+            <input id="ingestNs" type="text" value="security">
+          </div>
+          <div>
+            <label for="ingestType">Content Type</label>
+            <select id="ingestType">
+              <option value="markdown" selected>Markdown</option>
+              <option value="html">HTML (Readability Strip)</option>
+              <option value="text">Plaintext</option>
+            </select>
+          </div>
+          <div>
+            <label for="apiKeyInput">API Key</label>
+            <input id="apiKeyInput" type="password" value="demo-rag-key-change-me">
+          </div>
+        </div>
+        <div style="margin-bottom:10px">
+          <label for="ingestContent">Payload (secrets are automatically redacted)</label>
+          <textarea id="ingestContent"># Webhook Secret Hygiene
+
+## Credential Redaction
+Rotate compromised keys immediately if logs expose sk-liveexample1234567890abcdef. Use signed HMAC headers for webhook verification.</textarea>
+        </div>
+        <button id="ingestBtn" class="btn" type="button">Sanitize, Chunk &amp; Index</button>
+        <div id="ingestStatus" class="status" style="display:none"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Indexed Documents</h2>
+        <div id="docsContainer"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+const el = (id) => document.getElementById(id);
+
+function setStatus(node, text, tone) {
+  node.style.display = "block";
+  node.className = "status" + (tone ? " " + tone : "");
+  node.textContent = text;
+}
+
+async function refreshMetadata() {
+  const [statsRes, docsRes] = await Promise.all([fetch("/api/stats"), fetch("/api/documents")]);
+  const stats = await statsRes.json();
+  const docsPayload = await docsRes.json();
+
+  el("statDocs").textContent = String(stats.documents);
+  el("statChunks").textContent = String(stats.chunks);
+  el("statDims").textContent = String(stats.embeddingDimensions);
+  el("statHash").textContent = stats.sealedSnapshotHash.slice(0, 12) + "...";
+
+  const nsSelect = el("nsSelect");
+  const selectedNs = nsSelect.value;
+  nsSelect.replaceChildren();
+  const allOpt = document.createElement("option");
+  allOpt.value = "";
+  allOpt.textContent = "All namespaces";
+  nsSelect.appendChild(allOpt);
+  for (const ns of stats.namespaces || []) {
+    const opt = document.createElement("option");
+    opt.value = ns;
+    opt.textContent = ns;
+    if (ns === selectedNs) opt.selected = true;
+    nsSelect.appendChild(opt);
+  }
+
+  const docsContainer = el("docsContainer");
+  docsContainer.replaceChildren();
+  for (const doc of docsPayload.documents || []) {
+    const row = document.createElement("div");
+    row.className = "doc-item";
+
+    const left = document.createElement("div");
+    const strong = document.createElement("strong");
+    strong.textContent = doc.title;
+    const meta = document.createElement("div");
+    meta.className = "mono";
+    meta.textContent = doc.docId + " · " + doc.namespace + " · " + doc.chunkCount + " chunks · " + doc.tierUsed;
+    left.append(strong, meta);
+
+    const right = document.createElement("span");
+    right.className = "badge";
+    right.textContent = doc.docHash.slice(0, 8);
+    row.append(left, right);
+    docsContainer.appendChild(row);
+  }
+}
+
+async function runQuery() {
+  const body = {
+    query: el("queryInput").value,
+    mode: el("modeSelect").value,
+    topK: Number(el("topKInput").value) || 5
+  };
+  if (el("nsSelect").value) body.namespace = el("nsSelect").value;
+
+  const res = await fetch("/api/query", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    setStatus(el("queryStatus"), data.message || data.error || "Query failed", "bad");
+    return;
+  }
+
+  setStatus(
+    el("queryStatus"),
+    "Returned " + data.hits.length + " of " + data.totalHits + " matched chunks in " + data.durationMs + " ms (" + data.mode + ").",
+    "ok"
+  );
+
+  const container = el("hitsContainer");
+  container.replaceChildren();
+  for (const hit of data.hits) {
+    const card = document.createElement("article");
+    card.className = "hit";
+
+    const head = document.createElement("div");
+    head.className = "hit-head";
+    const cite = document.createElement("strong");
+    cite.textContent = hit.citation + " — " + hit.title;
+    const ns = document.createElement("span");
+    ns.className = "badge";
+    ns.textContent = hit.namespace;
+    head.append(cite, ns);
+
+    const scores = document.createElement("div");
+    scores.className = "scores";
+    scores.textContent = "score=" + hit.rrfScore + "  bm25=" + hit.bm25Score + "  vector=" + hit.vectorScore + "  hash=" + hit.chunkHash.slice(0, 10);
+
+    const snippet = document.createElement("p");
+    snippet.className = "snippet";
+    snippet.textContent = hit.snippet;
+
+    card.append(head, scores, snippet);
+    container.appendChild(card);
+  }
+}
+
+async function runIngest() {
+  const apiKey = el("apiKeyInput").value;
+  const payload = {
+    docId: el("ingestDocId").value,
+    title: el("ingestTitle").value,
+    namespace: el("ingestNs").value,
+    contentType: el("ingestType").value,
+    content: el("ingestContent").value
+  };
+  const res = await fetch("/api/ingest", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": apiKey
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    setStatus(el("ingestStatus"), data.message || data.error || "Ingest failed", "bad");
+    return;
+  }
+
+  const tone = (data.injectionWarnings && data.injectionWarnings.length > 0) ? "warn" : "ok";
+  setStatus(
+    el("ingestStatus"),
+    "Status: " + data.status + " | Tier: " + data.tierUsed + " | Chunks: " + data.chunkCount +
+    " | Redacted secrets: " + data.redactedSecretsCount +
+    " | Injection warnings: " + (data.injectionWarnings || []).length,
+    tone
+  );
+  await refreshMetadata();
+}
+
+async function verifySnapshot() {
+  const apiKey = el("apiKeyInput").value;
+  const snapRes = await fetch("/api/snapshot");
+  const snapshot = await snapRes.json();
+  const verifyRes = await fetch("/api/snapshot/verify", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": apiKey
+    },
+    body: JSON.stringify(snapshot)
+  });
+  const result = await verifyRes.json();
+  if (!verifyRes.ok) {
+    setStatus(el("verifyBanner"), result.message || "Verification failed", "bad");
+    return;
+  }
+  setStatus(
+    el("verifyBanner"),
+    (result.valid ? "VERIFIED: " : "FAILED: ") + result.reason + " (" + result.documentCount + " docs, " + result.chunkCount + " chunks, sha256=" + (result.actualHash || "").slice(0, 16) + "...)",
+    result.valid ? "ok" : "bad"
+  );
+}
+
+el("searchBtn").addEventListener("click", runQuery);
+el("ingestBtn").addEventListener("click", runIngest);
+el("verifyBtn").addEventListener("click", verifySnapshot);
+
+refreshMetadata().then(runQuery);
+</script>
+</body>
+</html>

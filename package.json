@@ -1,0 +1,34 @@
+{
+  "name": "hybrid-rag-ingestion-kit",
+  "version": "1.0.0",
+  "description": "Zero-dependency hybrid RAG and content ingestion engine in strict TypeScript & Node.js v24 featuring tiered extraction, SSRF and secret sanitization, heading-aware Markdown chunking, Okapi BM25 + 256-dim vector RRF retrieval, and SHA-256 tamper-evident snapshots.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Yurii Volf <yurii.volf.dev@gmail.com>",
+  "homepage": "https://yuriivolf.dev",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "start": "node dist/src/index.js",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "rag",
+    "hybrid-search",
+    "bm25",
+    "reciprocal-rank-fusion",
+    "content-ingestion",
+    "ssrf-protection",
+    "typescript",
+    "nodejs"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3"
+  }
+}
